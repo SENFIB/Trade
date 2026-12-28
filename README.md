@@ -20,6 +20,33 @@
 
 ---
 
+## 0. Download & install | دانلود و نصب
+
+**Windows 10/11 64-bit (no Python needed):** get the latest release from
+**[Releases](https://github.com/SENFIB/Trade/releases)** —
+
+| File | What it is |
+|---|---|
+| `ESMAIROTrade-Setup-1.0.0.exe` | Installer (recommended): Start-menu + desktop shortcuts, uninstaller |
+| `ESMAIROTrade.exe` | Portable single file: double-click to run |
+| `ESMAIROTrade-1.0.0-win64.zip` | Portable ZIP with the EXE |
+
+> SmartScreen may show an "unknown publisher" prompt (the build is unsigned) —
+> click *More info → Run anyway*. All three artifacts are built automatically by
+> [Build Windows App](https://github.com/SENFIB/Trade/actions/workflows/build.yml):
+> tests → PyInstaller EXE → headless `--smoke` self-test → NSIS installer.
+> Every release is cut from a green build (see the run linked in the release notes).
+
+**Run from source (any OS with Python 3.10+):**
+
+```bash
+git clone https://github.com/SENFIB/Trade.git
+cd Trade
+pip install -r requirements.txt
+python main.py            # desktop GUI (Persian/English, RTL)
+python main.py --smoke   # headless self-test (CI uses this too)
+```
+
 ## 1. What it is | معرفی
 
 ESMAIRO Trade is a **fully independent** desktop platform for:
