@@ -15,9 +15,16 @@ from esmairot.utils_errors import DataError, SymbolError
 
 
 class TestProviderFailure:
-    def test_unknown_providers_raise_data_error(self):
+    def test_unknown_providers_raise_data_error(self, monkeypatch):
         settings = DataSettings(primary_provider="nope", fallback_provider="nah")
         provider = CompositeProvider(settings)
+        # Hermetic: binance stays in the chain as a crypto candidate by design,
+        # so stub every remaining candidate instead of touching live network.
+        def boom(*a, **k):
+            raise DataError("simulated outage")
+
+        for name in provider.chain:
+            monkeypatch.setattr(provider._registry[name], "fetch", boom)
         with pytest.raises(DataError, match="All data providers failed"):
             provider.fetch("BTC", "15m", use_cache=False)
 
