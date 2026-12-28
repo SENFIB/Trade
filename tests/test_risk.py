@@ -41,6 +41,13 @@ class TestApprovals:
     def test_size_for_risk(self, manager):
         assert manager.size_for_risk(10_000, 100, 90) == pytest.approx(10.0)
 
+    def test_exact_boundary_values_accepted(self, manager, portfolio):
+        # RR exactly 1.5 and position exactly 10%: float-edge must not reject.
+        intent = TradeIntent(symbol="A", side="long", entry=100.0,
+                             stop_loss=90.0, take_profit=115.0)
+        d = manager.evaluate(intent, portfolio, atr=4.0)
+        assert d.approved, d.reasons
+
 
 class TestRejections:
     def test_low_rr_rejected(self, manager, portfolio):

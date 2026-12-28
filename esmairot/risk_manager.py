@@ -107,7 +107,7 @@ class RiskManager:
                 reasons.append("Take-profit is on the wrong side of entry.")
             else:
                 rr = reward / stop_distance
-                if rr < self.limits.min_risk_reward:
+                if rr < self.limits.min_risk_reward * (1 - 1e-9):
                     reasons.append(
                         f"Risk:reward {rr:.2f} is below the minimum {self.limits.min_risk_reward:.2f}."
                     )
@@ -132,7 +132,7 @@ class RiskManager:
                 )
         position_value = quantity * intent.entry
         position_pct = position_value / portfolio.equity * 100
-        if position_pct > self.limits.max_position_pct:
+        if position_pct > self.limits.max_position_pct * (1 + 1e-9):
             reasons.append(
                 f"Position {position_pct:.1f}% of equity exceeds the "
                 f"{self.limits.max_position_pct}% cap."

@@ -44,10 +44,42 @@ class TestFormat:
         assert lines == ["[trend] صعودی"]
 
     def test_provenance_line(self):
+        F.set_persian_display(False)
         line = F.provenance_line({"provider": "yahoo", "fetched_at": "2024-01-01",
                                   "last_bar_at": "2024-01-02", "bars": 100,
                                   "delay_note": "d"})
         assert "yahoo" in line and "100" in line
+
+
+class TestPersianDisplay:
+    def teardown_method(self):
+        F.set_persian_display(False)
+
+    def test_digits_latin_by_default(self):
+        F.set_persian_display(False)
+        assert F.fmt_num(1234.5) == "1,234.50"
+
+    def test_digits_persian_when_enabled(self):
+        F.set_persian_display(True)
+        assert F.fmt_num(1234.5) == "۱,۲۳۴.۵۰"
+        assert F.fmt_pct(2.5) == "+۲.۵۰%"
+        assert F.fmt_price(1234.5) == "۱,۲۳۴.۵۰"
+
+    def test_digit_roundtrip(self):
+        assert F.to_en_digits(F.to_fa_digits("Order 123, x=4.5")) == "Order 123, x=4.5"
+
+    def test_jalali_date(self):
+        F.set_persian_display(True)
+        assert F.fmt_datetime("2026-12-28T19:30:00+00:00") == "۱۴۰۵/۱۰/۰۷ ۱۹:۳۰"
+
+    def test_gregorian_fallback(self):
+        F.set_persian_display(False)
+        assert F.fmt_datetime("2026-12-28T19:30:00+00:00") == "2026-12-28 19:30"
+
+    def test_bad_input_passthrough(self):
+        F.set_persian_display(True)
+        assert F.fmt_datetime(None) == "-"
+        assert "not-a-date" in F.fmt_datetime("not-a-date")
 
 
 class TestAppState:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import logging
+import time
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,7 @@ import pandas as pd
 
 from .config import DataSettings
 from .data_models import DataMeta, MarketData
+from .data_net import RateLimiter, http_get_json, http_get_text
 from .data_store import DiskCache
 from .data_symbols import resolve_symbol, sanitize_query, to_stooq
 from .data_validators import check_freshness, validate_ohlcv
@@ -49,14 +51,24 @@ class BaseProvider(ABC):
     def fetch(self, query: str, timeframe: str, **kwargs) -> MarketData:
         """Fetch and validate OHLCV data for *query* / *timeframe*."""
 
+    def supports(self, symbol: str, timeframe: str) -> bool:
+        """Whether this provider can serve (*symbol*, *timeframe*)."""
+        return True
+
 
 class YahooProvider(BaseProvider):
-    """Yahoo Finance via the ``yfinance`` package (free public feed)."""
+    """Yahoo Finance via the ``yfinance`` package (free public feed).
+
+    Coverage: all asset classes; intraday 1m (~7d) → 1h (~2y); daily 5y+.
+    Free Yahoo quotes are DELAYED (~15 min on most exchanges) — always
+    labelled as such, never as live.
+    """
 
     name = "yahoo"
 
     def __init__(self, timeout: int = 15):
         self.timeout = timeout
+        self.limiter = RateLimiter(min_interval=1.0)
 
     def fetch(self, query: str, timeframe: str, **kwargs) -> MarketData:
         try:
@@ -70,6 +82,8 @@ class YahooProvider(BaseProvider):
         symbol = resolve_symbol(display)
         period, interval = YAHOO_WINDOWS[timeframe]
         log.info("Yahoo fetch %s %s (%s/%s)", symbol, timeframe, period, interval)
+        started = time.monotonic()
+        self.limiter.wait(self.name)
         try:
             df = yf.download(
                 symbol,
@@ -105,6 +119,7 @@ class YahooProvider(BaseProvider):
             df = validate_ohlcv(df, min_bars=60)
         check_freshness(df, timeframe)
         fetched_at = datetime.now(timezone.utc)
+        latency_ms = (time.monotonic() - started) * 1000
         meta = DataMeta(
             provider=self.name,
             symbol=symbol,
@@ -114,22 +129,21 @@ class YahooProvider(BaseProvider):
             last_bar_at=df.index[-1].to_pydatetime()
             if hasattr(df.index[-1], "to_pydatetime") else df.index[-1],
             bars=len(df),
+            is_delayed=True,
+            delay_note="Delayed Yahoo Finance free feed (~15 min on most venues).",
             attempts=[f"{self.name}:{symbol}"],
         )
+        meta.extra["latency_ms"] = round(latency_ms, 1)
         return MarketData(df=df, meta=meta)
 
     def _yahoo_search(self, query: str) -> str | None:
-        import requests
-
         try:
-            resp = requests.get(
+            data, _ = http_get_json(
                 "https://query2.finance.yahoo.com/v1/finance/search",
-                params={"q": query},
-                headers={"User-Agent": "Mozilla/5.0 (ESMAIRO-Trade)"},
-                timeout=self.timeout,
+                {"q": query}, timeout=self.timeout, tries=2,
+                limiter=self.limiter, limit_key=self.name,
             )
-            data = resp.json()
-            quotes = data.get("quotes") or []
+            quotes = (data.get("quotes") if isinstance(data, dict) else None) or []
             if quotes and quotes[0].get("symbol"):
                 return str(quotes[0]["symbol"])
         except Exception as exc:  # best effort only
@@ -141,31 +155,40 @@ class StooqProvider(BaseProvider):
     """Stooq free CSV feed (daily bars; intraday not offered publicly).
 
     Used as an automatic fallback for ``1d`` when Yahoo is unreachable.
+    End-of-day data — labelled as such, never as intraday/live.
     """
 
     name = "stooq"
 
     def __init__(self, timeout: int = 15):
         self.timeout = timeout
+        self.limiter = RateLimiter(min_interval=1.5)
+
+    def supports(self, symbol: str, timeframe: str) -> bool:  # noqa: D102
+        if timeframe != "1d":
+            return False
+        try:
+            to_stooq(symbol)
+            return True
+        except Exception:
+            return False
 
     def fetch(self, query: str, timeframe: str, **kwargs) -> MarketData:
-        import requests
-
         timeframe = normalize_timeframe(timeframe)
         if timeframe != "1d":
             raise DataError("Stooq free CSV only supports daily ('1d') bars.")
         display = sanitize_query(query)
         symbol = resolve_symbol(display)
         stooq_key = to_stooq(symbol)
-        url = f"https://stooq.com/q/d/l/?s={stooq_key}&d1=20000101&d2=21000101&q=d&i=d"
+        url = "https://stooq.com/q/d/l/"
+        params = {"s": stooq_key, "d1": "20000101", "d2": "21000101", "q": "d", "i": "d"}
         log.info("Stooq fetch %s (%s)", symbol, stooq_key)
         try:
-            resp = requests.get(
-                url, headers={"User-Agent": "Mozilla/5.0 (ESMAIRO-Trade)"},
-                timeout=self.timeout,
+            text, latency_ms = http_get_text(
+                url, params, timeout=self.timeout, tries=3,
+                limiter=self.limiter, limit_key=self.name,
             )
-            resp.raise_for_status()
-            df = pd.read_csv(io.StringIO(resp.text), parse_dates=["Date"], index_col="Date")
+            df = pd.read_csv(io.StringIO(text), parse_dates=["Date"], index_col="Date")
         except Exception as exc:
             raise DataError(f"Stooq download failed for {symbol}: {exc}") from exc
         df = df.rename(columns={c: c.lower() for c in df.columns})
@@ -181,8 +204,11 @@ class StooqProvider(BaseProvider):
             last_bar_at=df.index[-1].to_pydatetime()
             if hasattr(df.index[-1], "to_pydatetime") else df.index[-1],
             bars=len(df),
+            is_delayed=True,
+            delay_note="End-of-day daily bars (Stooq free feed).",
             attempts=[f"{self.name}:{stooq_key}"],
         )
+        meta.extra["latency_ms"] = round(latency_ms, 1)
         return MarketData(df=df, meta=meta)
 
 
@@ -237,7 +263,13 @@ class CsvProvider(BaseProvider):
 
 
 class CompositeProvider(BaseProvider):
-    """Primary -> fallback chain with disk caching and full attempt trail."""
+    """Smart-routed provider chain with disk caching and full attempt trail.
+
+    Routing: providers that cannot serve (symbol, timeframe) are skipped
+    transparently (recorded in the trail); for supported crypto, the fresher
+    Binance feed is preferred automatically, otherwise the configured
+    primary -> fallback order is kept.
+    """
 
     name = "composite"
 
@@ -246,10 +278,13 @@ class CompositeProvider(BaseProvider):
         self.cache = DiskCache(
             self.settings.cache_dir, ttl_seconds=self.settings.cache_ttl_seconds
         )
+        from .data_binance import BinanceProvider
+
         self._registry: dict[str, BaseProvider] = {
             "yahoo": YahooProvider(timeout=self.settings.request_timeout),
             "stooq": StooqProvider(timeout=self.settings.request_timeout),
             "csv": CsvProvider(self.settings.cache_dir / "csv"),
+            "binance": BinanceProvider(timeout=self.settings.request_timeout),
         }
 
     @property
@@ -257,7 +292,20 @@ class CompositeProvider(BaseProvider):
         chain = [self.settings.primary_provider]
         if self.settings.fallback_provider not in chain:
             chain.append(self.settings.fallback_provider)
+        # Binance is always available as a crypto candidate; routing decides.
+        if "binance" not in chain:
+            chain.append("binance")
         return [c for c in chain if c in self._registry]
+
+    def route(self, symbol: str, timeframe: str) -> tuple[list[str], list[str]]:
+        """Order providers for (*symbol*, *timeframe*). Returns (ordered, skipped)."""
+        ordered = [n for n in self.chain if self._registry[n].supports(symbol, timeframe)]
+        skipped = [n for n in self.chain if n not in ordered]
+        # Freshest free crypto feed first (Binance klines are near real-time).
+        if "binance" in ordered:
+            ordered.remove("binance")
+            ordered.insert(0, "binance")
+        return ordered, skipped
 
     def fetch(
         self, query: str, timeframe: str, *, use_cache: bool = True, **kwargs
@@ -271,8 +319,14 @@ class CompositeProvider(BaseProvider):
                 df, meta = cached
                 meta.attempts.append("cache:hit")
                 return MarketData(df=df, meta=meta)
+        try:
+            symbol = resolve_symbol(display)
+        except DataError:
+            symbol = display.upper()
+        ordered, skipped = self.route(symbol, timeframe)
+        attempts += [f"{n}:skip" for n in skipped]
         errors: list[str] = []
-        for name in self.chain:
+        for name in ordered:
             provider = self._registry[name]
             try:
                 data = provider.fetch(display, timeframe, **kwargs)

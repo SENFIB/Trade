@@ -39,8 +39,11 @@ def window(qapp, tmp_path):
 
     state = AppState(settings=AppSettings(), root=tmp_path)
     df = make_ohlcv(n=200)
-    state.data[("BTC", "15m")] = MarketData(df=df, meta=make_meta(df=df))
-    win = MainWindow(state=state)
+    meta = make_meta(df=df)
+    meta.symbol = "BTC-USD"
+    meta.display_symbol = "BTC"
+    state.data[("BTC", "15m")] = MarketData(df=df, meta=meta)
+    win = MainWindow(state=state, autoload=False)
     yield win
     win.close()
 
@@ -76,6 +79,9 @@ class TestMainWindow:
     def test_paper_place_and_close(self, window):
         paper = window.paper
         paper.use_current_price()
+        # Affordable explicit size (~5% of equity) so default risk caps pass.
+        price = paper.entry.value()
+        paper.qty.setValue(round(500.0 / price, 6))
         paper.place()
         assert len(window.state.account.open_orders) == 1
         paper.open_table.selectRow(0)

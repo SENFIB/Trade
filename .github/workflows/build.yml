@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -36,12 +38,29 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
       - name: Build EXE
-        run: pyinstaller --onefile --windowed --name ESMAIROTrade main.py
-      - name: Upload EXE
+        run: >
+          pyinstaller --onefile --windowed --name ESMAIROTrade
+          --icon app/resources/icons/esmairo-trade.ico
+          --version-file installer/version_info.txt
+          --add-data "data_samples;esmairo_data/data_samples"
+          --add-data "app/resources;esmairo_data/app/resources"
+          main.py
+      - name: Smoke-run the frozen EXE (headless self-test)
+        run: dist\ESMAIROTrade.exe --smoke
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+      - name: Build installer
+        run: '"C:\Program Files (x86)\NSIS\makensis.exe" installer/installer.nsi'
+      - name: Package portable ZIP
+        run: Compress-Archive -Path dist\ESMAIROTrade.exe -DestinationPath dist\ESMAIROTrade-1.0.0-win64.zip
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ESMAIROTrade-Windows
-          path: dist/ESMAIROTrade.exe
+          path: |
+            dist/ESMAIROTrade.exe
+            dist/ESMAIROTrade-Setup-1.0.0.exe
+            dist/ESMAIROTrade-1.0.0-win64.zip
 
   release:
     needs: build
@@ -61,5 +80,7 @@ jobs:
         run: >
           gh release create "${{ github.ref_name }}"
           dist/ESMAIROTrade.exe
+          dist/ESMAIROTrade-Setup-1.0.0.exe
+          dist/ESMAIROTrade-1.0.0-win64.zip
           --title "ESMAIRO Trade ${{ github.ref_name }}"
-          --notes "Standalone ESMAIRO Trade desktop build (Windows). Simulation only — no real trading. See README for docs and limitations."
+          --notes "Standalone ESMAIRO Trade desktop build (Windows 64-bit). Pick the installer (recommended), the portable EXE, or the ZIP. Simulation only - no real trading. Persian + English UI. See README for docs, data sources and limitations."

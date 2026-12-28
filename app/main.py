@@ -6,11 +6,13 @@ import logging
 import sys
 import traceback
 
-from PyQt5.QtCore import QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QFont, QFontDatabase, QIcon
 from PyQt5.QtWidgets import (QApplication, QMainWindow, QStatusBar, QTabWidget,
                              QWidget)
 
 from app import format as F
+from app.paths import font_files, icon_file
 from app.state import AppState
 from app.tab_analysis import AnalysisTab
 from app.tab_dashboard import DashboardTab
@@ -48,8 +50,9 @@ class FetchWorker(QThread):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, state: AppState | None = None):
+    def __init__(self, state: AppState | None = None, *, autoload: bool = True):
         super().__init__()
+        self._autoload = autoload
         self.state = state or AppState()
         self.setWindowTitle(F.product_title("پلتفرم تحلیل بازار و شبیه‌سازی معامله"))
         self.resize(1500, 900)
@@ -100,7 +103,8 @@ class MainWindow(QMainWindow):
         self.timer.start()
 
         self.set_theme(self._theme_name)
-        self.reload_data()
+        if self._autoload:
+            self.reload_data()
 
     # ------------------------------------------------------------- UI protocol
     def status(self, msg: str) -> None:
@@ -190,10 +194,45 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
 
+def setup_localization(app: QApplication, language: str) -> dict:
+    """Apply RTL/LTR direction, Persian font and digit/date localization.
+
+    Returns a dict describing what was applied (used by tests/diagnostics).
+    """
+    fa = (language or "fa").strip().lower().startswith("fa")
+    app.setLayoutDirection(Qt.RightToLeft if fa else Qt.LeftToRight)
+    F.set_persian_display(fa)
+    fonts_loaded: list[str] = []
+    if fa:
+        for path in font_files():
+            try:
+                if path.exists():
+                    fid = QFontDatabase.addApplicationFont(str(path))
+                    if fid >= 0:
+                        fonts_loaded.extend(QFontDatabase.applicationFontFamilies(fid))
+            except Exception as exc:
+                log.debug("Font load skipped (%s): %s", path, exc)
+        if fonts_loaded:
+            family = next((f for f in fonts_loaded if "Vazirmatn" in f), fonts_loaded[0])
+            app.setFont(QFont(family, 10))
+    icon_ok = False
+    try:
+        if icon_file().exists():
+            app.setWindowIcon(QIcon(str(icon_file())))
+            icon_ok = True
+    except Exception as exc:
+        log.debug("Icon load skipped: %s", exc)
+    return {"rtl": fa, "fonts": sorted(set(fonts_loaded)), "icon": icon_ok}
+
+
 def main(argv: list[str] | None = None) -> int:
+    from esmairot.config import SETTINGS
+
     app = QApplication(sys.argv if argv is None else argv)
     app.setApplicationName(BRAND["product"])
     app.setApplicationVersion(BRAND["version"])
+    info = setup_localization(app, SETTINGS.language)
+    log.info("Localization: %s", info)
     try:
         window = MainWindow()
     except Exception:

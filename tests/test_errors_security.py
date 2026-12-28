@@ -23,7 +23,21 @@ class TestProviderFailure:
 
     def test_chain_property(self):
         settings = DataSettings(primary_provider="yahoo", fallback_provider="stooq")
-        assert CompositeProvider(settings).chain == ["yahoo", "stooq"]
+        chain = CompositeProvider(settings).chain
+        assert chain[:2] == ["yahoo", "stooq"]
+        assert "binance" in chain  # always available as crypto candidate
+
+    def test_routing_prefers_binance_for_crypto(self):
+        provider = CompositeProvider(DataSettings())
+        ordered, skipped = provider.route("BTC-USD", "15m")
+        assert ordered[0] == "binance"
+        assert "stooq" in skipped  # daily-only
+
+    def test_routing_skips_binance_for_equity(self):
+        provider = CompositeProvider(DataSettings())
+        ordered, skipped = provider.route("AAPL", "1d")
+        assert "binance" in skipped
+        assert "yahoo" in ordered and "stooq" in ordered
 
 
 class TestConfigSecurity:
