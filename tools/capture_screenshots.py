@@ -72,6 +72,9 @@ def main() -> int:
 
     window = MainWindow(state=state, autoload=False)
     window.resize(1500, 900)
+    # Deterministic offline run: no live timer, no background threads.
+    window.timer.stop()
+    window.dashboard.live_check.setChecked(False)
     window.show()
 
     manifest: dict = {"localization": loc, "tabs": {}, "ok": True}

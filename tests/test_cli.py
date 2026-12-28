@@ -14,6 +14,7 @@ def run_cli(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, "main.py", *args],
         cwd=REPO, capture_output=True, text=True, timeout=300,
+        encoding="utf-8", errors="replace",
     )
 
 

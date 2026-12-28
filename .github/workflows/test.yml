@@ -35,7 +35,13 @@ jobs:
       - name: Run test suite
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONUTF8: 1
+          PYTHONIOENCODING: utf-8
         run: python -m pytest tests/ -q -rs --junitxml=pytest-${{ matrix.os }}.xml 2>&1 | tee pytest-${{ matrix.os }}.log
+
+      - name: Report results as annotations
+        if: always()
+        run: python tools/ci_report.py --pytest-log pytest-${{ matrix.os }}.log --label ${{ matrix.os }}
 
       - name: Upload test logs
         if: always()
@@ -64,7 +70,13 @@ jobs:
       - name: Capture all tabs (offscreen, synthetic data)
         env:
           QT_QPA_PLATFORM: offscreen
+          PYTHONUTF8: 1
+          PYTHONIOENCODING: utf-8
         run: python tools/capture_screenshots.py --out screenshots
+
+      - name: Report results as annotations
+        if: always()
+        run: python tools/ci_report.py --manifest screenshots/manifest.json
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -84,7 +96,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Check live free feeds
+        env:
+          PYTHONUTF8: 1
+          PYTHONIOENCODING: utf-8
         run: python tools/check_live_feeds.py --out live-feeds
+
+      - name: Report results as annotations
+        if: always()
+        run: python tools/ci_report.py --live live-feeds/live-feeds.json
       - name: Upload feed report
         if: always()
         uses: actions/upload-artifact@v4

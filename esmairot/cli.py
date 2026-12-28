@@ -118,6 +118,13 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     from . import BRAND
 
+    # Windows consoles default to cp1252: force UTF-8 so Persian/emoji output
+    # never crashes the frozen EXE or piped callers.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     args = build_parser().parse_args(argv)
     try:
         if args.version:

@@ -23,7 +23,13 @@ jobs:
       - name: Run tests (must pass before build)
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest tests/ -q -rs
+          PYTHONUTF8: 1
+          PYTHONIOENCODING: utf-8
+        run: python -m pytest tests/ -q -rs 2>&1 | tee pytest-build.log
+
+      - name: Report results as annotations
+        if: always()
+        run: python tools/ci_report.py --pytest-log pytest-build.log --label build-gate
 
   build:
     needs: test
