@@ -8,8 +8,14 @@
 !define APP_PUBLISHER "ESMAIRO Trade"
 !define APP_URL "https://github.com/SENFIB/Trade"
 
+; SRCDIR = absolute repo root, passed as /DSRCDIR=... by CI. Defaults to "."
+; so a local `makensis installer/installer.nsi` from the repo root keeps working.
+!ifndef SRCDIR
+!define SRCDIR "."
+!endif
+
 Name "${APP_NAME} ${APP_VERSION}"
-OutFile "dist\ESMAIROTrade-Setup-${APP_VERSION}.exe"
+OutFile "${SRCDIR}\dist\ESMAIROTrade-Setup-${APP_VERSION}.exe"
 InstallDir "$PROGRAMFILES\${APP_NAME}"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
@@ -23,7 +29,7 @@ SetCompressor /SOLID lzma
 
 Section "Install"
   SetOutPath "$INSTDIR"
-  File "dist\${APP_EXE}"
+  File "${SRCDIR}\dist\${APP_EXE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}"

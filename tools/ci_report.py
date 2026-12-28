@@ -17,6 +17,25 @@ import sys
 from pathlib import Path
 
 
+def fix_stdio() -> None:
+    """Make console output Unicode-safe (Windows cp1252 would crash on ⚪/فا)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+def read_log(path: str) -> str:
+    """Read a CI log regardless of the encoding PowerShell's tee used."""
+    raw = Path(path).read_bytes()
+    if raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return raw.decode("utf-8-sig", errors="replace")
+    return raw.decode("utf-8", errors="replace")
+
+
 def esc(text: str) -> str:
     return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
@@ -31,7 +50,7 @@ def notice(title: str, message: str) -> None:
 
 
 def report_pytest(path: str, label: str) -> None:
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    text = read_log(path)
     failed = re.findall(r"^FAILED (\S+)(?: - (.*))?$", text, re.M)
     errors = re.findall(r"^ERROR (\S+)(?: - (.*))?$", text, re.M)
     summary = [ln for ln in text.splitlines()
@@ -63,7 +82,7 @@ def report_pytest(path: str, label: str) -> None:
 
 
 def report_manifest(path: str) -> None:
-    manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+    manifest = json.loads(read_log(path))
     notice("ui-verify localization", json.dumps(manifest.get("localization", {})))
     for name, info in manifest.get("tabs", {}).items():
         if info.get("status") == "FAILED":
@@ -73,7 +92,7 @@ def report_manifest(path: str) -> None:
 
 
 def report_live(path: str) -> None:
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    payload = json.loads(read_log(path))
     for check in payload.get("checks", []):
         title = f"live {check['provider']} {check['symbol']} {check['timeframe']}"
         if check["status"] == "ok":
@@ -93,6 +112,7 @@ def main() -> int:
     parser.add_argument("--text-log", default=None,
                         help="Generic log file: emit its tail as an annotation.")
     args = parser.parse_args()
+    fix_stdio()
     try:
         if args.pytest_log and Path(args.pytest_log).exists():
             report_pytest(args.pytest_log, args.label)
@@ -101,7 +121,7 @@ def main() -> int:
         if args.live and Path(args.live).exists():
             report_live(args.live)
         if args.text_log and Path(args.text_log).exists():
-            tail = Path(args.text_log).read_text(encoding="utf-8", errors="replace")[-3500:]
+            tail = read_log(args.text_log)[-3500:]
             lowered = tail.lower()
             if "error" in lowered or "failed" in lowered or "exception" in lowered:
                 error(f"build log: {args.label}", tail)

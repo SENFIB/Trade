@@ -34,6 +34,9 @@ jobs:
   build:
     needs: test
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: 1
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -53,10 +56,12 @@ jobs:
           main.py
       - name: Smoke-run the frozen EXE (headless self-test)
         run: dist\ESMAIROTrade.exe --smoke 2>&1 | tee smoke-exe.log
+      - name: List build output (diagnostic)
+        run: Get-ChildItem dist | Format-Table Name, Length
       - name: Install NSIS
         run: choco install nsis -y --no-progress
       - name: Build installer
-        run: '& "C:\Program Files (x86)\NSIS\makensis.exe" installer/installer.nsi 2>&1 | tee nsis.log'
+        run: '& "C:\Program Files (x86)\NSIS\makensis.exe" /DSRCDIR="$PWD" installer/installer.nsi 2>&1 | tee nsis.log'
       - name: Report build logs as annotations
         if: always()
         run: |
