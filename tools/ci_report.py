@@ -83,6 +83,8 @@ def main() -> int:
     parser.add_argument("--label", default="")
     parser.add_argument("--manifest", default=None)
     parser.add_argument("--live", default=None)
+    parser.add_argument("--text-log", default=None,
+                        help="Generic log file: emit its tail as an annotation.")
     args = parser.parse_args()
     try:
         if args.pytest_log and Path(args.pytest_log).exists():
@@ -91,6 +93,13 @@ def main() -> int:
             report_manifest(args.manifest)
         if args.live and Path(args.live).exists():
             report_live(args.live)
+        if args.text_log and Path(args.text_log).exists():
+            tail = Path(args.text_log).read_text(encoding="utf-8", errors="replace")[-3500:]
+            lowered = tail.lower()
+            if "error" in lowered or "failed" in lowered or "exception" in lowered:
+                error(f"build log: {args.label}", tail)
+            else:
+                notice(f"build log: {args.label}", tail[-1500:])
     except Exception as exc:  # reporting must never fail the build
         print(f"::warning title=ci_report::{esc(exc)}", flush=True)
     return 0

@@ -52,11 +52,16 @@ jobs:
           --add-data "app/resources;esmairo_data/app/resources"
           main.py
       - name: Smoke-run the frozen EXE (headless self-test)
-        run: dist\ESMAIROTrade.exe --smoke
+        run: dist\ESMAIROTrade.exe --smoke 2>&1 | tee smoke-exe.log
       - name: Install NSIS
         run: choco install nsis -y --no-progress
       - name: Build installer
-        run: '"C:\Program Files (x86)\NSIS\makensis.exe" installer/installer.nsi'
+        run: & "C:\Program Files (x86)\NSIS\makensis.exe" installer/installer.nsi 2>&1 | tee nsis.log
+      - name: Report build logs as annotations
+        if: always()
+        run: |
+          python tools/ci_report.py --text-log smoke-exe.log --label exe-smoke
+          python tools/ci_report.py --text-log nsis.log --label nsis
       - name: Package portable ZIP
         run: Compress-Archive -Path dist\ESMAIROTrade.exe -DestinationPath dist\ESMAIROTrade-1.0.0-win64.zip
       - name: Upload artifacts
