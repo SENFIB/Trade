@@ -163,11 +163,27 @@ class PaperTab(QWidget):
         self.state.save_account()
         self.refresh_all()
 
-    def close_selected(self) -> None:
+    def selected_order_id(self) -> str | None:
+        """Order id from the current row, falling back to the selection.
+
+        (``selectRow`` does not reliably move *current* on every platform.)
+        """
         row = self.open_table.currentRow()
         if row < 0:
+            selected = self.open_table.selectionModel().selectedRows()
+            if selected:
+                row = selected[0].row()
+        if row < 0 or row >= self.open_table.rowCount():
+            return None
+        item = self.open_table.item(row, 0)
+        return item.text() if item else None
+
+    def close_selected(self) -> None:
+        oid = self.selected_order_id()
+        if oid is None:
+            self.decision.setText("⛔ اول یک موقعیت را در جدول انتخاب کن.")
+            self.decision.setStyleSheet("color:#ffab70;")
             return
-        oid = self.open_table.item(row, 0).text()
         try:
             trade = self.account().close_order(oid, self.exit_price.value(), "manual")
             self.decision.setText(
@@ -179,10 +195,10 @@ class PaperTab(QWidget):
         self.refresh_all()
 
     def cancel_selected(self) -> None:
-        row = self.open_table.currentRow()
-        if row < 0:
+        oid = self.selected_order_id()
+        if oid is None:
+            self.ui.status("اول یک موقعیت را در جدول انتخاب کن.")
             return
-        oid = self.open_table.item(row, 0).text()
         try:
             self.account().cancel_order(oid)
             self.ui.status(f"لغو شد: {oid}")

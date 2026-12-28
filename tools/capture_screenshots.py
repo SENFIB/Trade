@@ -163,6 +163,7 @@ def main() -> int:
         }
         assert len(state.account.open_orders) == 1, f"not booked: {diag_book}"
         window.paper.open_table.selectRow(0)
+        window.paper.open_table.setCurrentCell(0, 0)
         app.processEvents()
         pre = {"currentRow": window.paper.open_table.currentRow(),
                "exit": window.paper.exit_price.value(),

@@ -34,9 +34,16 @@ def report_pytest(path: str, label: str) -> None:
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     failed = re.findall(r"^FAILED (\S+)(?: - (.*))?$", text, re.M)
     errors = re.findall(r"^ERROR (\S+)(?: - (.*))?$", text, re.M)
-    summary = [ln for ln in text.splitlines() if "passed" in ln or "failed" in ln]
-    notice(f"pytest {label}: {len(failed)} failed, {len(errors)} errors",
-           " | ".join(summary[-3:]) or "no summary line")
+    summary = [ln for ln in text.splitlines()
+               if re.search(r"\d+ (passed|failed|error)", ln)]
+    if not summary:
+        # No summary line means pytest never finished (crash/timeout):
+        # report the tail verbatim so the cause is visible.
+        tail = "\n".join(text.splitlines()[-40:])
+        notice(f"pytest {label}: NO SUMMARY (run aborted?)", tail or "(empty log)")
+    else:
+        notice(f"pytest {label}: {len(failed)} failed, {len(errors)} errors",
+               " | ".join(summary[-3:]))
     shown = 0
     for name, reason in (failed + errors)[:12]:
         # Grab the matching traceback chunk from the long log.
