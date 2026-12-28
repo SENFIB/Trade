@@ -188,7 +188,15 @@ class StooqProvider(BaseProvider):
                 url, params, timeout=self.timeout, tries=3,
                 limiter=self.limiter, limit_key=self.name,
             )
+            first_line = (text.strip().splitlines() or [""])[0].lower()
+            if "date" not in first_line or "close" not in first_line:
+                # Stooq answers over-limit/unknown symbols with HTTP 200 +
+                # a plain-text message instead of CSV.
+                snippet = text.strip().replace("\n", " ")[:160]
+                raise DataError(f"Stooq rejected the request ({stooq_key}): {snippet!r}")
             df = pd.read_csv(io.StringIO(text), parse_dates=["Date"], index_col="Date")
+        except DataError:
+            raise
         except Exception as exc:
             raise DataError(f"Stooq download failed for {symbol}: {exc}") from exc
         df = df.rename(columns={c: c.lower() for c in df.columns})

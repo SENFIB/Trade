@@ -182,3 +182,74 @@ class TestRetry:
         monkeypatch.setattr("esmairot.data_net.time.sleep", lambda s: None)
         with pytest.raises(TimeoutError):
             http_get_json("https://example.invalid/x", tries=2)
+
+    def test_client_errors_not_retried(self, monkeypatch):
+        calls = []
+
+        class Resp451:
+            status_code = 451
+
+        def fake_get(*a, **k):
+            calls.append(1)
+            return Resp451()
+
+        monkeypatch.setattr("requests.get", fake_get)
+        with pytest.raises(RuntimeError, match="451"):
+            http_get_json("https://example.invalid/x", tries=3)
+        assert len(calls) == 1  # fail fast, no pointless retries
+
+
+class TestBinanceHosts:
+    def test_falls_back_to_second_host(self, monkeypatch):
+        klines = fake_klines()
+        seen: list[str] = []
+
+        def fake_http(url, *a, **k):
+            seen.append(url)
+            if "api.binance.com" in url:
+                raise RuntimeError("HTTP 451 (no retry)")
+            return klines, 42.0
+
+        monkeypatch.setattr("esmairot.data_binance.http_get_json", fake_http)
+        data = BinanceProvider().fetch("BTC", "15m")
+        assert len(seen) == 2
+        assert data.meta.extra["host"] == "https://api.binance.us"
+        assert len(data.df) == len(klines) - 1
+
+    def test_all_hosts_down_reports_both(self, monkeypatch):
+        def boom(url, *a, **k):
+            raise RuntimeError("HTTP 451 (no retry)")
+
+        monkeypatch.setattr("esmairot.data_binance.http_get_json", boom)
+        with pytest.raises(DataError, match="api.binance.us"):
+            BinanceProvider().fetch("BTC", "15m")
+
+
+class TestStooqContent:
+    def test_rejects_non_csv_body(self, monkeypatch):
+        monkeypatch.setattr(
+            "esmairot.data_providers.http_get_text",
+            lambda *a, **k: ("Exceeded the daily hits limit.", 10.0),
+        )
+        from esmairot.data_providers import StooqProvider
+
+        with pytest.raises(DataError, match="Stooq rejected"):
+            StooqProvider().fetch("AAPL", "1d")
+
+    def test_accepts_valid_csv(self, monkeypatch):
+        from datetime import datetime, timedelta
+
+        base = datetime.now() - timedelta(days=151)
+        lines = ["Date,Open,High,Low,Close,Volume"]
+        for i in range(150):
+            day = (base + timedelta(days=i)).strftime("%Y-%m-%d")
+            lines.append(f"{day},100,102,99,101,1000000")
+        monkeypatch.setattr(
+            "esmairot.data_providers.http_get_text",
+            lambda *a, **k: ("\n".join(lines), 10.0),
+        )
+        from esmairot.data_providers import StooqProvider
+
+        data = StooqProvider().fetch("AAPL", "1d")
+        assert data.meta.provider == "stooq"
+        assert len(data.df) == 150

@@ -68,11 +68,19 @@ def http_get_json(url: str, params: dict | None = None, timeout: int = 15,
             if resp.status_code == 429 or 500 <= resp.status_code < 600:
                 last_exc = RuntimeError(f"HTTP {resp.status_code} from {url}")
                 log.warning("%s (attempt %d/%d)", last_exc, attempt, tries)
+            elif 400 <= resp.status_code < 500:
+                # Permanent client-side failure (bad symbol, geo-block...):
+                # retrying is pointless, fail fast to the next provider.
+                raise RuntimeError(f"HTTP {resp.status_code} from {url} (no retry)")
             else:
                 resp.raise_for_status()
                 return resp.json(), latency_ms
+        except RuntimeError as exc:
+            if "(no retry)" in str(exc):
+                raise
+            last_exc = exc
+            log.warning("GET %s failed (attempt %d/%d): %s", url, attempt, tries, exc)
         except Exception as exc:  # transport / decode errors are retried too
-            latency_ms = (time.monotonic() - started) * 1000
             last_exc = exc
             log.warning("GET %s failed (attempt %d/%d): %s", url, attempt, tries, exc)
         if attempt < tries:
@@ -103,9 +111,16 @@ def http_get_text(url: str, params: dict | None = None, timeout: int = 15,
             if resp.status_code == 429 or 500 <= resp.status_code < 600:
                 last_exc = RuntimeError(f"HTTP {resp.status_code} from {url}")
                 log.warning("%s (attempt %d/%d)", last_exc, attempt, tries)
+            elif 400 <= resp.status_code < 500:
+                raise RuntimeError(f"HTTP {resp.status_code} from {url} (no retry)")
             else:
                 resp.raise_for_status()
                 return resp.text, latency_ms
+        except RuntimeError as exc:
+            if "(no retry)" in str(exc):
+                raise
+            last_exc = exc
+            log.warning("GET %s failed (attempt %d/%d): %s", url, attempt, tries, exc)
         except Exception as exc:
             last_exc = exc
             log.warning("GET %s failed (attempt %d/%d): %s", url, attempt, tries, exc)

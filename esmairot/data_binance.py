@@ -26,7 +26,10 @@ from .utils_timeframes import normalize_timeframe
 
 log = logging.getLogger("esmairot.data")
 
-API_URL = "https://api.binance.com/api/v3/klines"
+#: Public kline hosts tried in order. api.binance.com geo-blocks some regions
+#: (HTTP 451); api.binance.us serves US users with the same response format.
+API_HOSTS = ("https://api.binance.com", "https://api.binance.us")
+API_PATH = "/api/v3/klines"
 
 TF_TO_BINANCE = {
     "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m",
@@ -79,17 +82,28 @@ class BinanceProvider(BaseProvider):
             raise DataError(f"Binance has no free klines for {display!r} ({timeframe}).")
         interval = TF_TO_BINANCE[timeframe]
         log.info("Binance fetch %s %s", pair, interval)
-        try:
-            payload, latency_ms = http_get_json(
-                API_URL,
-                {"symbol": pair, "interval": interval, "limit": 1000},
-                timeout=self.timeout, tries=3,
-                limiter=self.limiter, limit_key=self.name,
-            )
-        except Exception as exc:
-            raise DataError(f"Binance klines failed for {pair}: {exc}") from exc
-        if not isinstance(payload, list) or not payload:
-            raise DataError(f"Binance returned no klines for {pair} ({interval}).")
+        payload: object = []
+        latency_ms = 0.0
+        used_host = ""
+        host_errors: list[str] = []
+        for host in API_HOSTS:
+            try:
+                payload, latency_ms = http_get_json(
+                    host + API_PATH,
+                    {"symbol": pair, "interval": interval, "limit": 1000},
+                    timeout=self.timeout, tries=2,
+                    limiter=self.limiter, limit_key=self.name,
+                )
+                if isinstance(payload, list) and payload:
+                    used_host = host
+                    break
+                host_errors.append(f"{host}: empty response")
+                payload = []
+            except Exception as exc:
+                host_errors.append(f"{host}: {exc}")
+                continue
+        if not used_host:
+            raise DataError(f"Binance klines failed for {pair}: " + " | ".join(host_errors))
         try:
             rows = [
                 {"datetime": pd.to_datetime(k[0], unit="ms", utc=True),
@@ -121,4 +135,5 @@ class BinanceProvider(BaseProvider):
         )
         meta.extra["latency_ms"] = round(latency_ms, 1)
         meta.extra["pair"] = pair
+        meta.extra["host"] = used_host
         return MarketData(df=df, meta=meta)

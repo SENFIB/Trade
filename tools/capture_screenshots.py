@@ -154,10 +154,26 @@ def main() -> int:
         window.paper.use_current_price()
         window.paper.qty.setValue(round(500.0 / window.paper.entry.value(), 6))
         window.paper.place()
-        assert len(state.account.open_orders) == 1, "paper order was not booked"
+        diag_book = {
+            "open": len(state.account.open_orders),
+            "rows": window.paper.open_table.rowCount(),
+            "decision": window.paper.decision.text(),
+            "entry": window.paper.entry.value(),
+            "qty": window.paper.qty.value(),
+        }
+        assert len(state.account.open_orders) == 1, f"not booked: {diag_book}"
         window.paper.open_table.selectRow(0)
+        app.processEvents()
+        pre = {"currentRow": window.paper.open_table.currentRow(),
+               "exit": window.paper.exit_price.value(),
+               "rows": window.paper.open_table.rowCount()}
         window.paper.close_selected()
-        assert len(state.account.history) == 1, "paper order was not closed"
+        app.processEvents()
+        diag_close = {**pre,
+                      "decision": window.paper.decision.text(),
+                      "open": len(state.account.open_orders),
+                      "history": len(state.account.history)}
+        assert len(state.account.history) == 1, f"not closed: {diag_close}"
     shoot("08-paper", window.paper, do_paper)
     # 9 History
     shoot("09-history", window.history,
