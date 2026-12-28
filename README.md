@@ -6,8 +6,8 @@
 
 *پلتفرم مستقل تحلیل هوشمند بازار و شبیه‌سازی معاملات*
 
-[![Tests](https://github.com/SENFIB/ESMAIRO-Trade/actions/workflows/test.yml/badge.svg)](https://github.com/SENFIB/ESMAIRO-Trade/actions/workflows/test.yml)
-[![Build](https://github.com/SENFIB/ESMAIRO-Trade/actions/workflows/build.yml/badge.svg)](https://github.com/SENFIB/ESMAIRO-Trade/actions/workflows/build.yml)
+[![Tests](https://github.com/SENFIB/Trade/actions/workflows/test.yml/badge.svg)](https://github.com/SENFIB/Trade/actions/workflows/test.yml)
+[![Build](https://github.com/SENFIB/Trade/actions/workflows/build.yml/badge.svg)](https://github.com/SENFIB/Trade/actions/workflows/build.yml)
 
 </div>
 
@@ -60,8 +60,8 @@ ESMAIRO Trade is a **fully independent** desktop platform for:
 **Requirements:** Python 3.10+ (3.11 recommended), Windows/macOS/Linux.
 
 ```bash
-git clone https://github.com/SENFIB/ESMAIRO-Trade.git
-cd ESMAIRO-Trade
+git clone https://github.com/SENFIB/Trade.git
+cd Trade
 pip install -r requirements.txt
 cp .env.example .env   # optional: tune providers, risk, paper defaults
 ```
