@@ -1,22 +1,102 @@
 name: Build Windows App
+
 on:
   push:
-    branches: [ main ]
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+
 jobs:
-  build:
+  test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
       - name: Install dependencies
-        run: pip install -r requirements.txt pyinstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run tests (must pass before build)
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONUTF8: 1
+          PYTHONIOENCODING: utf-8
+        run: python -m pytest tests/ -q -rs 2>&1 | tee pytest-build.log
+
+      - name: Report results as annotations
+        if: always()
+        run: python tools/ci_report.py --pytest-log pytest-build.log --label build-gate
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: 1
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
       - name: Build EXE
-        run: pyinstaller --onefile --windowed --name SmartMoneyAnalyzer main.py
-      - name: Upload EXE
+        run: >
+          pyinstaller --onefile --windowed --name ESMAIROTrade
+          --icon app/resources/icons/esmairo-trade.ico
+          --version-file installer/version_info.txt
+          --add-data "data_samples;esmairo_data/data_samples"
+          --add-data "app/resources;esmairo_data/app/resources"
+          main.py
+      - name: Smoke-run the frozen EXE (headless self-test)
+        run: dist\ESMAIROTrade.exe --smoke 2>&1 | tee smoke-exe.log
+      - name: List build output (diagnostic)
+        run: Get-ChildItem dist | Format-Table Name, Length
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+      - name: Build installer
+        run: '& "C:\Program Files (x86)\NSIS\makensis.exe" /DSRCDIR="$PWD" installer/installer.nsi 2>&1 | tee nsis.log'
+      - name: Report build logs as annotations
+        if: always()
+        run: |
+          python tools/ci_report.py --text-log smoke-exe.log --label exe-smoke
+          python tools/ci_report.py --text-log nsis.log --label nsis
+      - name: Package portable ZIP
+        run: Compress-Archive -Path dist\ESMAIROTrade.exe -DestinationPath dist\ESMAIROTrade-1.0.0-win64.zip
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: SmartMoneyAnalyzer-Windows
-          path: dist/SmartMoneyAnalyzer.exe
+          name: ESMAIROTrade-Windows
+          path: |
+            dist/ESMAIROTrade.exe
+            dist/ESMAIROTrade-Setup-1.0.0.exe
+            dist/ESMAIROTrade-1.0.0-win64.zip
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ESMAIROTrade-Windows
+          path: dist
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >
+          gh release create "${{ github.ref_name }}"
+          dist/ESMAIROTrade.exe
+          dist/ESMAIROTrade-Setup-1.0.0.exe
+          dist/ESMAIROTrade-1.0.0-win64.zip
+          --title "ESMAIRO Trade ${{ github.ref_name }}"
+          --notes "Standalone ESMAIRO Trade desktop build (Windows 64-bit). Pick the installer (recommended), the portable EXE, or the ZIP. Simulation only - no real trading. Persian + English UI. See README for docs, data sources and limitations."

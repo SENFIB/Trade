@@ -1,0 +1,31 @@
+# Secrets — never commit
+.env
+*.pem
+*.key
+
+# Data & runtime state
+data_cache/
+paper_accounts/
+reports/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Builds
+dist/
+build/
+*.spec.bak
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
